@@ -1,0 +1,51 @@
+services:
+  db:
+    build:
+      context: ./docker/db
+    image: teselaciones-db:local
+    container_name: teselaciones-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./docker/db/init.sql:/docker-entrypoint-initdb.d/00_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      # El primer arranque crea el cluster y ejecuta init.sql: puede tardar
+      # varias decenas de segundos. `start_period` le da gracia antes de
+      # empezar a contar fallos.
+      start_period: 60s
+
+  app:
+    build:
+      context: .
+      dockerfile: docker/app/Dockerfile
+    image: teselaciones-app:local
+    container_name: teselaciones-app
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - .:/workspace
+    working_dir: /workspace
+    # Se queda vivo para poder entrar con `docker compose exec app ...`
+    command: ["tail", "-f", "/dev/null"]
+
+volumes:
+  db_data:
